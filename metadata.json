@@ -1,0 +1,6 @@
+{
+  "name": "Mecano Party",
+  "description": "Jeu de société multijoueur en temps réel de 2 à 5 joueurs avec code de salon et 6 mini-jeux arcade.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
