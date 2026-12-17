@@ -4,6 +4,7 @@ import type { ClientMessage, KartItemType, KartState, Player } from '../../share
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
+import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
 
 interface KartGameProps {
@@ -354,7 +355,7 @@ export function KartGame({ state, players, youId, send }: KartGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-row items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
@@ -381,12 +382,40 @@ export function KartGame({ state, players, youId, send }: KartGameProps) {
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          className="w-full aspect-[8/5] block touch-none select-none"
+          className="w-full aspect-[8/5] max-h-[52dvh] md:max-h-none block touch-none select-none"
         />
       </div>
 
+      <OnScreenControls
+        showJoystick
+        onMove={handleJoyMove}
+        accent="amber"
+        label="قيادة العربة"
+        action={
+          <button
+            type="button"
+            disabled={!myKart?.heldItem}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (!myKart?.heldItem) return;
+              soundFX.playDash();
+              send({ type: 'game:kartUseItem' });
+            }}
+            className={`w-[72px] h-[72px] rounded-full font-display font-extrabold text-[10px] leading-tight flex flex-col items-center justify-center gap-0.5 select-none touch-manipulation px-1 text-center ${
+              myKart?.heldItem
+                ? 'bg-violet-500 text-slate-50 shadow-[0_4px_0_#4c1d95] active:translate-y-0.5'
+                : 'bg-slate-800 text-slate-500'
+            }`}
+          >
+            {myKart?.heldItem === 'TURBO' ? <Flame className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
+            <span>{myKart?.heldItem ? ITEM_LABELS[myKart.heldItem] : 'صندوق'}</span>
+          </button>
+        }
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3">
+        <div className="hidden md:flex md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
           <button
             type="button"
             disabled={!myKart?.heldItem}

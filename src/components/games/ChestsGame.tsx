@@ -79,7 +79,7 @@ export function ChestsGame({ state, players, youId, send }: ChestsGameProps) {
   }, [state.revealed, state.subRound]);
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-8 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
           <p className="text-xs font-semibold text-amber-400">

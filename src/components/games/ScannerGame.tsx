@@ -93,7 +93,7 @@ export function ScannerGame({ state, players, youId, send }: ScannerGameProps) {
         };
 
   return (
-    <div className={`max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-20 sm:pb-24 ${justZapped ? 'animate-arcade-shake' : ''}`}>
+    <div className={`max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-8 md:pb-24 ${justZapped ? 'animate-arcade-shake' : ''}`}>
       {/* Turret + Light Status Header */}
       <div className={`rounded-2xl border-2 p-3.5 sm:p-5 flex items-center justify-between gap-3 sm:gap-4 transition-colors ${lightConfig.box}`}>
         <div className="flex items-center gap-3 sm:gap-4">

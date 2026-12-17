@@ -324,6 +324,7 @@ export default function App() {
 
       <ReactionBar
         reactions={reactions}
+        hideOnMobile={snapshot.phase === 'PLAYING'}
         onReact={(emoji) => send({ type: 'room:reaction', emoji })}
       />
     </div>

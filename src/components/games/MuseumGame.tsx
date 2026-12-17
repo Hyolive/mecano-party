@@ -4,6 +4,7 @@ import type { ClientMessage, MuseumState, Player } from '../../shared/types';
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
+import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
 
 interface MuseumGameProps {
@@ -399,7 +400,7 @@ export function MuseumGame({ state, players, youId, send }: MuseumGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           {chief && <PlayerAvatar avatar={chief.avatar} color={chief.color} size="sm" isBot={chief.isBot} />}
@@ -451,7 +452,7 @@ export function MuseumGame({ state, players, youId, send }: MuseumGameProps) {
           onContextMenu={(e) => e.preventDefault()}
           onPointerMove={handlePointerMove}
           onPointerDown={handlePointerDown}
-          className={`w-full aspect-[5/3] block touch-none select-none ${isChief ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`w-full aspect-[5/3] max-h-[52dvh] md:max-h-none block touch-none select-none ${isChief ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {state.lastScan?.hitName && (
@@ -461,8 +462,16 @@ export function MuseumGame({ state, players, youId, send }: MuseumGameProps) {
         )}
       </div>
 
+      <OnScreenControls
+        showJoystick={!isChief && !myThief?.caught}
+        onMove={handleJoyMove}
+        disabled={Boolean(myThief?.caught)}
+        accent="emerald"
+        label="تحريك اللص"
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3">
+        <div className="hidden md:flex md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
           {isChief ? (
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center text-rose-300 shrink-0">

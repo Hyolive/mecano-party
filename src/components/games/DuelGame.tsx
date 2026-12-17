@@ -71,7 +71,7 @@ export function DuelGame({ state, players, youId, send }: DuelGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-4xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-3 sm:space-y-5 pb-20 sm:pb-24">
+    <div className="max-w-4xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-3 sm:space-y-5 pb-8 md:pb-24">
       {/* Header */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex items-center justify-between gap-3">
         <div>

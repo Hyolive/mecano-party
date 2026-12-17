@@ -4,6 +4,7 @@ import type { ClientMessage, LanternState, Player } from '../../shared/types';
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
+import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
 
 interface LanternGameProps {
@@ -392,7 +393,7 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-row items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           {guard && <PlayerAvatar avatar={guard.avatar} color={guard.color} size="sm" isBot={guard.isBot} />}
@@ -424,12 +425,42 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
           onContextMenu={(e) => e.preventDefault()}
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
-          className={`w-full aspect-[5/3] block touch-none select-none ${isGuard ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`w-full aspect-[5/3] max-h-[52dvh] md:max-h-none block touch-none select-none ${isGuard ? 'cursor-crosshair' : 'cursor-default'}`}
         />
       </div>
 
+      <OnScreenControls
+        showJoystick
+        onMove={handleJoyMove}
+        disabled={!isGuard && Boolean(myRunner?.caught)}
+        accent={isGuard ? 'amber' : 'emerald'}
+        label={isGuard ? 'تحريك وتوجيه الحارس' : 'تحريك المتسلل'}
+        action={
+          isGuard ? (
+            <button
+              type="button"
+              disabled={!zapReady}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                if (!zapReady) return;
+                send({ type: 'game:lanternZap' });
+              }}
+              className={`w-[72px] h-[72px] rounded-full font-display font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 select-none touch-manipulation ${
+                zapReady
+                  ? 'bg-rose-500 text-slate-50 shadow-[0_4px_0_#9f1239] active:translate-y-0.5'
+                  : 'bg-slate-800 text-slate-500'
+              }`}
+            >
+              <Zap className="w-5 h-5" />
+              <span>{zapReady ? 'صعق' : `${zapWait}ث`}</span>
+            </button>
+          ) : undefined
+        }
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3">
+        <div className="hidden md:flex md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
           {isGuard ? (
             <button
               type="button"

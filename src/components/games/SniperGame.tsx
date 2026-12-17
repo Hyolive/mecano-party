@@ -4,6 +4,7 @@ import type { ClientMessage, Player, SniperState } from '../../shared/types';
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { soundFX } from '../../utils/sound';
+import { OnScreenControls } from '../OnScreenControls';
 
 interface SniperGameProps {
   state: SniperState;
@@ -353,7 +354,7 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
   const reloadMs = Math.max(0, state.reloadUntil - nowMs);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-40 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-row items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           {shooter && <PlayerAvatar avatar={shooter.avatar} color={shooter.color} size="sm" isBot={shooter.isBot} />}
@@ -389,7 +390,7 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
           onContextMenu={(e) => e.preventDefault()}
           onPointerMove={handlePointerMove}
           onPointerDown={handlePointerDown}
-          className={`w-full aspect-[5/3] block touch-none select-none ${isShooter ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`w-full aspect-[5/3] max-h-[48dvh] md:max-h-none block touch-none select-none ${isShooter ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {state.lastShot?.hitName && (
@@ -399,9 +400,71 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
         )}
       </div>
 
+      <OnScreenControls>
+        {!isShooter && !myPeeker?.eliminated ? (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
+                setPeekState(true);
+              }}
+              onPointerUp={() => setPeekState(false)}
+              onPointerCancel={() => setPeekState(false)}
+              onLostPointerCapture={() => {
+                if (holdingPeek) setPeekState(false);
+              }}
+              className={`w-full py-4 rounded-xl font-display text-base font-extrabold flex items-center justify-center gap-2 select-none touch-none ${
+                holdingPeek ? 'bg-emerald-400 text-slate-950' : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              {holdingPeek ? <Eye className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
+              <span>{holdingPeek ? 'ظاهر الآن!' : 'اضغط مطولاً لإخراج الرأس'}</span>
+            </button>
+            <div dir="ltr" className="flex items-center justify-center gap-1.5">
+              {COVERS.map((_, idx) => {
+                const isMine = myPeeker?.coverIndex === idx;
+                const occupied = state.peekers.some(
+                  (pk) => pk.playerId !== youId && pk.coverIndex === idx
+                );
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={isMine || occupied}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      if (isMine || occupied) return;
+                      soundFX.playClick();
+                      send({ type: 'game:sniperMoveCover', coverIndex: idx });
+                    }}
+                    className={`w-11 h-11 rounded-xl font-mono-tabular text-sm font-bold border select-none touch-manipulation ${
+                      isMine
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : occupied
+                        ? 'bg-slate-950 text-slate-600 border-slate-800'
+                        : 'bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </OnScreenControls>
+
       {/* Controls */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 space-y-3">
+        <div className="hidden md:block md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 space-y-3">
           {isShooter ? (
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">

@@ -5,6 +5,7 @@ interface TouchJoystickProps {
   disabled?: boolean;
   accent?: 'amber' | 'emerald' | 'sky';
   label?: string;
+  size?: 'md' | 'lg';
 }
 
 const ACCENT_STYLES = {
@@ -30,6 +31,7 @@ export function TouchJoystick({
   disabled = false,
   accent = 'amber',
   label = 'عصا التحكم باللمس',
+  size = 'md',
 }: TouchJoystickProps) {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
@@ -100,7 +102,9 @@ export function TouchJoystick({
           reset();
         }
       }}
-      className={`relative w-28 h-28 sm:w-24 sm:h-24 rounded-full bg-slate-950 border-2 shrink-0 touch-none select-none flex items-center justify-center transition-colors ${
+      className={`relative ${
+        size === 'lg' ? 'w-32 h-32' : 'w-28 h-28 sm:w-24 sm:h-24'
+      } rounded-full bg-slate-950 border-2 shrink-0 touch-none select-none flex items-center justify-center transition-colors ${
         disabled
           ? 'opacity-40 border-slate-800 cursor-not-allowed'
           : active
@@ -115,7 +119,9 @@ export function TouchJoystick({
 
       {/* Movable thumb knob */}
       <div
-        className={`w-11 h-11 sm:w-10 sm:h-10 rounded-full border-2 pointer-events-none transition-transform duration-75 ${
+        className={`${
+          size === 'lg' ? 'w-14 h-14' : 'w-11 h-11 sm:w-10 sm:h-10'
+        } rounded-full border-2 pointer-events-none transition-transform duration-75 ${
           active ? style.knobActive : style.knob
         }`}
         style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}

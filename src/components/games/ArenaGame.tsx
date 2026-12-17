@@ -4,6 +4,7 @@ import type { ArenaState, ClientMessage, Player } from '../../shared/types';
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
+import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
 
 interface ArenaGameProps {
@@ -428,7 +429,7 @@ export function ArenaGame({ state, players, youId, send }: ArenaGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
       {/* Header */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-row items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -456,13 +457,20 @@ export function ArenaGame({ state, players, youId, send }: ArenaGameProps) {
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          className="w-full aspect-[20/13] block touch-none select-none"
+          className="w-full aspect-[20/13] max-h-[52dvh] md:max-h-none block touch-none select-none"
         />
       </div>
 
+      <OnScreenControls
+        showJoystick
+        onMove={handleJoyMove}
+        accent="amber"
+        label="تحريك المركبة"
+      />
+
       {/* Virtual Joystick + Live Standings */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-3 sm:gap-4">
+        <div className="hidden md:flex md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3 sm:gap-4">
           <div>
             <p className="font-display font-bold text-sm text-slate-100 flex items-center gap-1.5">
               <Navigation className="w-4 h-4 text-amber-400" />

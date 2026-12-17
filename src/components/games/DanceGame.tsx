@@ -4,6 +4,7 @@ import type { ClientMessage, DanceDirection, DanceState, Player } from '../../sh
 import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
+import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
 
 interface DanceGameProps {
@@ -338,7 +339,7 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-20 sm:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-44 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           {dj && <PlayerAvatar avatar={dj.avatar} color={dj.color} size="sm" isBot={dj.isBot} />}
@@ -409,7 +410,7 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
           onContextMenu={(e) => e.preventDefault()}
           onPointerMove={handlePointerMove}
           onPointerDown={handlePointerDown}
-          className={`w-full aspect-[5/3] block touch-none select-none ${isDj ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`w-full aspect-[5/3] max-h-[46dvh] md:max-h-none block touch-none select-none ${isDj ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {state.lastCatch && (
@@ -431,8 +432,49 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
         )}
       </div>
 
+      <OnScreenControls
+        showJoystick={!isDj && !myDancer?.eliminated}
+        onMove={handleJoyMove}
+        disabled={Boolean(myDancer?.eliminated)}
+        accent="emerald"
+        label="تغيير الموقع"
+      >
+        {!isDj && !myDancer?.eliminated ? (
+          <div dir="ltr" className="grid grid-cols-4 gap-2">
+            {(
+              [
+                { dir: 'LEFT' as DanceDirection, Icon: ArrowLeft },
+                { dir: 'UP' as DanceDirection, Icon: ArrowUp },
+                { dir: 'DOWN' as DanceDirection, Icon: ArrowDown },
+                { dir: 'RIGHT' as DanceDirection, Icon: ArrowRight },
+              ]
+            ).map(({ dir, Icon }) => {
+              const isTarget = state.beatActive && state.beatDir === dir;
+              return (
+                <button
+                  key={dir}
+                  type="button"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    triggerStep(dir);
+                  }}
+                  className={`min-h-[52px] rounded-xl font-bold flex items-center justify-center border-2 select-none touch-manipulation ${
+                    isTarget
+                      ? 'bg-amber-400 text-slate-950 border-amber-200'
+                      : 'bg-slate-800 text-slate-200 border-slate-700'
+                  }`}
+                >
+                  <Icon className="w-6 h-6" />
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </OnScreenControls>
+
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4">
+        <div className="hidden md:block md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4">
           {isDj ? (
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">

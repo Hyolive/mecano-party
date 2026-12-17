@@ -61,7 +61,7 @@ export function ChronoGame({ state, players, youId, send }: ChronoGameProps) {
   const liveAngle = Math.min(360, (displayMs / dialMax) * 360);
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-20 sm:pb-24">
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-3 sm:space-y-6 pb-8 md:pb-24">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-8 flex flex-col items-center gap-4 sm:gap-6">
         <div className="text-center space-y-1">
           <p className="text-xs font-semibold text-amber-400">الهدف الزمني المطلوب</p>
