@@ -1,0 +1,10 @@
+{
+  "name": "Party All Gangstars",
+  "short_name": "Party Gangstars",
+  "description": "ألعاب جماعية مباشرة من 2 إلى 5 لاعبين",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120"
+}

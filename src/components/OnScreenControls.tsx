@@ -25,7 +25,7 @@ export function OnScreenControls({
   return (
     <div
       dir="ltr"
-      className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3 pt-10 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="md:hidden touch-controls-overlay fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3 pt-4 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       {children ? <div className="pointer-events-auto mb-2">{children}</div> : null}
       <div className="flex items-end justify-between gap-3">

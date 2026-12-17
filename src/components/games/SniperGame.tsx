@@ -5,6 +5,7 @@ import { PLAYER_COLOR_MAP } from '../../utils/playerTheme';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { soundFX } from '../../utils/sound';
 import { OnScreenControls } from '../OnScreenControls';
+import { syncCanvasSize, useCanvasPointerController } from '../../utils/canvasTouch';
 
 interface SniperGameProps {
   state: SniperState;
@@ -62,9 +63,23 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
   const smoothAimRef = useRef({ x: 400, y: 250 });
   const shotEffectsRef = useRef<ShotEffect[]>([]);
   const lastShotIdRef = useRef(0);
-  const lastAimSentAtRef = useRef(0);
   const [holdingPeek, setHoldingPeek] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const { touchAimActiveRef, handlers: canvasHandlers } = useCanvasPointerController({
+    canvasRef,
+    worldW: WORLD_W,
+    worldH: WORLD_H,
+    padX: 20,
+    padY: 20,
+    isAimer: isShooter,
+    canAct: Date.now() >= state.reloadUntil,
+    canMove: false,
+    smoothAimRef,
+    onAim: (x, y) => sendRef.current({ type: 'game:sniperAim', x, y }),
+    onAct: (x, y) => sendRef.current({ type: 'game:sniperShoot', x, y }),
+    resetKey: state.turnIndex,
+  });
 
   useEffect(() => {
     const iv = setInterval(() => setNowMs(Date.now()), 60);
@@ -136,11 +151,7 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
 
     const draw = () => {
       const nowEpoch = Date.now();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== WORLD_W * dpr || canvas.height !== WORLD_H * dpr) {
-        canvas.width = WORLD_W * dpr;
-        canvas.height = WORLD_H * dpr;
-      }
+      const dpr = syncCanvasSize(canvas, WORLD_W, WORLD_H);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -267,8 +278,10 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
       }
 
       // 4. Sniper Laser Scope Crosshair
-      smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.45;
-      smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.45;
+      if (!touchAimActiveRef.current.active) {
+        smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.45;
+        smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.45;
+      }
       const ax = smoothAimRef.current.x;
       const ay = smoothAimRef.current.y;
       const reloadRemaining = Math.max(0, st.reloadUntil - nowEpoch);
@@ -315,34 +328,6 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const toWorld = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 400, y: 250 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.max(20, Math.min(WORLD_W - 20, ((clientX - rect.left) / rect.width) * WORLD_W)),
-      y: Math.max(20, Math.min(WORLD_H - 20, ((clientY - rect.top) / rect.height) * WORLD_H)),
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isShooter) return;
-    const now = performance.now();
-    if (now - lastAimSentAtRef.current < 50) return;
-    lastAimSentAtRef.current = now;
-    const { x, y } = toWorld(e.clientX, e.clientY);
-    send({ type: 'game:sniperAim', x, y });
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isShooter || nowMs < state.reloadUntil) return;
-    e.preventDefault();
-    const { x, y } = toWorld(e.clientX, e.clientY);
-    smoothAimRef.current = { x, y };
-    send({ type: 'game:sniperAim', x, y });
-    send({ type: 'game:sniperShoot', x, y });
-  };
-
   const setPeekState = (val: boolean) => {
     setHoldingPeek(val);
     send({ type: 'game:sniperPeek', peeking: val });
@@ -384,13 +369,12 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
         </div>
       </div>
 
-      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950">
+      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950 w-full aspect-[5/3] max-h-[48dvh] max-w-[calc(48dvh*5/3)] md:max-h-none md:max-w-full touch-canvas-fit mx-auto">
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          onPointerMove={handlePointerMove}
-          onPointerDown={handlePointerDown}
-          className={`w-full aspect-[5/3] max-h-[48dvh] md:max-h-none block touch-none select-none ${isShooter ? 'cursor-crosshair' : 'cursor-default'}`}
+          {...canvasHandlers}
+          className={`w-full h-full block touch-none select-none ${isShooter ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {state.lastShot?.hitName && (
@@ -464,7 +448,7 @@ export function SniperGame({ state, players, youId, send }: SniperGameProps) {
 
       {/* Controls */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="hidden md:block md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 space-y-3">
+        <div className="hidden md:block desktop-controls-card md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 space-y-3">
           {isShooter ? (
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">

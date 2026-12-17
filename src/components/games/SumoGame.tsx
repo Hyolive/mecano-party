@@ -6,6 +6,7 @@ import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
 import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
+import { createMoveInputDispatcher, syncCanvasSize } from '../../utils/canvasTouch';
 
 interface SumoGameProps {
   state: SumoState;
@@ -141,11 +142,7 @@ export function SumoGame({ state, players, youId, send }: SumoGameProps) {
 
     const draw = (nowPerf: number) => {
       const t = (nowPerf - startPerf) / 1000;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== WORLD_W * dpr || canvas.height !== WORLD_H * dpr) {
-        canvas.width = WORLD_W * dpr;
-        canvas.height = WORLD_H * dpr;
-      }
+      const dpr = syncCanvasSize(canvas, WORLD_W, WORLD_H);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -320,9 +317,14 @@ export function SumoGame({ state, players, youId, send }: SumoGameProps) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
+  const moveDispatchRef = useRef<ReturnType<typeof createMoveInputDispatcher> | null>(null);
+  if (!moveDispatchRef.current) {
+    moveDispatchRef.current = createMoveInputDispatcher((msg) => sendRef.current(msg));
+  }
+
   const handleJoyMove = (nx: number, ny: number) => {
     joyRef.current = { dx: nx, dy: ny };
-    send({ type: 'game:moveInput', dx: nx, dy: ny });
+    moveDispatchRef.current?.sendMove(nx, ny);
   };
 
   const myBot = state.bots.find((b) => b.playerId === youId);
@@ -353,11 +355,11 @@ export function SumoGame({ state, players, youId, send }: SumoGameProps) {
         </div>
       </div>
 
-      <div className="rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950">
+      <div className="rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950 w-full aspect-[20/13] max-h-[50dvh] max-w-[calc(50dvh*20/13)] md:max-h-none md:max-w-full touch-canvas-fit-20-13 mx-auto">
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          className="w-full aspect-[20/13] max-h-[52dvh] md:max-h-none block touch-none select-none"
+          className="w-full h-full block touch-none select-none"
         />
       </div>
 
@@ -391,7 +393,7 @@ export function SumoGame({ state, players, youId, send }: SumoGameProps) {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="hidden md:flex md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
+        <div className="hidden md:flex desktop-controls-card md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
           <button
             type="button"
             disabled={!dashReady}

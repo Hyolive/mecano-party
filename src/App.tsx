@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Volume2, VolumeX } from 'lucide-react';
+import { LogOut, Maximize2, Minimize2, Volume2, VolumeX } from 'lucide-react';
 import { MINI_GAME_CATALOG } from './shared/types';
 import { usePartySocket } from './hooks/usePartySocket';
 import { soundFX } from './utils/sound';
@@ -36,11 +36,55 @@ export default function App() {
   const { connected, snapshot, youId, error, reactions, sessionToken, clearError, send } =
     usePartySocket();
   const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [initialRoomCode] = useState(getInitialRoomCodeFromUrl);
+
+  const fullscreenSupported =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.fullscreenEnabled ||
+        (document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> })
+          .webkitRequestFullscreen
+    );
 
   useEffect(() => {
     soundFX.muted = muted;
   }, [muted]);
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    soundFX.playClick();
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (doc.exitFullscreen) {
+        doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen().catch(() => {});
+      }
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen().catch(() => {});
+    }
+  };
 
   const toggleMute = () => {
     setMuted((prev) => {
@@ -58,6 +102,9 @@ export default function App() {
         initialRoomCode={initialRoomCode}
         error={error}
         muted={muted}
+        fullscreenSupported={fullscreenSupported}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={toggleFullscreen}
         onToggleMute={toggleMute}
         onClearError={clearError}
         onCreateRoom={(playerName, avatar) =>
@@ -74,7 +121,7 @@ export default function App() {
   const me = snapshot.players.find((p) => p.id === youId);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 flex flex-col">
+    <div className="min-h-[100dvh] bg-slate-950 text-slate-50 flex flex-col">
       {/* Compact Room Header */}
       <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-8">
@@ -120,6 +167,21 @@ export default function App() {
               <span className="sm:hidden text-[11px] font-bold text-emerald-400 px-1.5">
                 <span className="font-mono-tabular">{me.score}</span> ن
               </span>
+            )}
+            {fullscreenSupported && (
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="w-10 h-10 sm:w-auto sm:h-auto sm:p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer flex items-center justify-center"
+                aria-label={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+                title={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
             )}
             <button
               type="button"

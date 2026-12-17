@@ -6,6 +6,7 @@ import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
 import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
+import { syncCanvasSize } from '../../utils/canvasTouch';
 
 interface FishingGameProps {
   state: FishingState;
@@ -76,6 +77,29 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
   const lastInputSentRef = useRef({ dx: 0, dy: 0 });
   const keysRef = useRef<Set<string>>(new Set());
   const joyRef = useRef({ dx: 0, dy: 0 });
+  const touchAimRef = useRef<{ active: boolean; pointerId: number | null }>({
+    active: false,
+    pointerId: null,
+  });
+  const touchSwimRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    originX: number;
+    originY: number;
+    worldOriginX: number;
+    worldOriginY: number;
+    nx: number;
+    ny: number;
+  }>({
+    active: false,
+    pointerId: null,
+    originX: 0,
+    originY: 0,
+    worldOriginX: 0,
+    worldOriginY: 0,
+    nx: 0,
+    ny: 0,
+  });
 
   // Trigger splash ripples & sound when a cast resolves
   useEffect(() => {
@@ -99,11 +123,24 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
     }
   }, [state.lastCast]);
 
-  // Reset smoothed map on new turn
+  // Reset smoothed map & input state on new turn or role switch
   useEffect(() => {
     smoothFishesRef.current.clear();
     ripplesRef.current = [];
-  }, [state.turnIndex]);
+    touchAimRef.current = { active: false, pointerId: null };
+    touchSwimRef.current = {
+      active: false,
+      pointerId: null,
+      originX: 0,
+      originY: 0,
+      worldOriginX: 0,
+      worldOriginY: 0,
+      nx: 0,
+      ny: 0,
+    };
+    joyRef.current = { dx: 0, dy: 0 };
+    lastInputSentRef.current = { dx: 0, dy: 0 };
+  }, [state.turnIndex, isFisher]);
 
   // Keyboard controls for swimming fish
   useEffect(() => {
@@ -163,13 +200,7 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
 
     const draw = (nowPerf: number) => {
       const t = (nowPerf - startTime) / 1000;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = WORLD_W * dpr;
-      const targetH = WORLD_H * dpr;
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
+      const dpr = syncCanvasSize(canvas, WORLD_W, WORLD_H);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -359,8 +390,10 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
       }
 
       // 8. Fisher aiming hook & fishing line
-      smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.35;
-      smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.35;
+      if (!touchAimRef.current.active) {
+        smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.35;
+        smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.35;
+      }
       const ax = smoothAimRef.current.x;
       const ay = smoothAimRef.current.y;
 
@@ -375,11 +408,27 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
       // Catch zone ring
       ctx.beginPath();
       ctx.arc(ax, ay, 44, 0, Math.PI * 2);
-      ctx.strokeStyle = isFisherRef.current ? 'rgba(244, 63, 94, 0.78)' : 'rgba(248, 113, 113, 0.38)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isFisherRef.current ? 'rgba(244, 63, 94, 0.85)' : 'rgba(248, 113, 113, 0.38)';
+      ctx.lineWidth = touchAimRef.current.active ? 2.5 : 2;
       ctx.setLineDash([7, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Crisp aiming crosshair ticks for fisher (helps visibility under a finger on mobile)
+      if (isFisherRef.current) {
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(ax - 52, ay);
+        ctx.lineTo(ax - 36, ay);
+        ctx.moveTo(ax + 36, ay);
+        ctx.lineTo(ax + 52, ay);
+        ctx.moveTo(ax, ay - 52);
+        ctx.lineTo(ax, ay - 36);
+        ctx.moveTo(ax, ay + 36);
+        ctx.lineTo(ax, ay + 52);
+        ctx.stroke();
+      }
 
       // Bobber / Hook center
       ctx.beginPath();
@@ -396,6 +445,23 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
       ctx.arc(ax, ay, 7, 0, Math.PI * 2);
       ctx.stroke();
 
+      // 9. Virtual touch-drag indicator when swimming directly on pond
+      if (touchSwimRef.current.active && !isFisherRef.current) {
+        const sw = touchSwimRef.current;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sw.worldOriginX, sw.worldOriginY, 28, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(sw.worldOriginX + sw.nx * 20, sw.worldOriginY + sw.ny * 20, 10, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.75)';
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.restore();
       rafId = requestAnimationFrame(draw);
     };
@@ -408,6 +474,7 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 400, y: 240 };
     const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { x: 400, y: 240 };
     const x = ((clientX - rect.left) / rect.width) * WORLD_W;
     const y = ((clientY - rect.top) / rect.height) * WORLD_H;
     return {
@@ -416,28 +483,172 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
     };
   };
 
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isFisher) return;
-    const now = performance.now();
-    if (now - lastAimSentAtRef.current < 55) return;
-    lastAimSentAtRef.current = now;
-    const { x, y } = toWorldCoords(e.clientX, e.clientY);
-    send({ type: 'game:fishingAim', x, y });
+  const sendMoveInput = (dx: number, dy: number) => {
+    const isStop = dx === 0 && dy === 0;
+    if (
+      isStop &&
+      (lastInputSentRef.current.dx !== 0 || lastInputSentRef.current.dy !== 0)
+    ) {
+      lastInputSentRef.current = { dx: 0, dy: 0 };
+      send({ type: 'game:moveInput', dx: 0, dy: 0 });
+      return;
+    }
+    if (
+      Math.abs(dx - lastInputSentRef.current.dx) > 0.02 ||
+      Math.abs(dy - lastInputSentRef.current.dy) > 0.02
+    ) {
+      lastInputSentRef.current = { dx, dy };
+      send({ type: 'game:moveInput', dx, dy });
+    }
   };
 
-  const handleCanvasClick = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isFisher || state.attemptsLeft <= 0) return;
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (isFisher) {
+      if (state.attemptsLeft <= 0) return;
+      const { x, y } = toWorldCoords(e.clientX, e.clientY);
+      smoothAimRef.current = { x, y };
+      if (e.pointerType === 'mouse') {
+        send({ type: 'game:fishingAim', x, y });
+        send({ type: 'game:fishingCast', x, y });
+        return;
+      }
+      touchAimRef.current = { active: true, pointerId: e.pointerId };
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore pointer capture errors on synthetic events
+      }
+      send({ type: 'game:fishingAim', x, y });
+      return;
+    }
+
+    if (myFish?.caught) return;
     const { x, y } = toWorldCoords(e.clientX, e.clientY);
-    smoothAimRef.current = { x, y };
-    send({ type: 'game:fishingAim', x, y });
-    send({ type: 'game:fishingCast', x, y });
+    touchSwimRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      originX: e.clientX,
+      originY: e.clientY,
+      worldOriginX: x,
+      worldOriginY: y,
+      nx: 0,
+      ny: 0,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on synthetic events
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isFisher) {
+      const isTouchAim =
+        touchAimRef.current.active && touchAimRef.current.pointerId === e.pointerId;
+      if (e.pointerType !== 'mouse' && !isTouchAim) return;
+      const { x, y } = toWorldCoords(e.clientX, e.clientY);
+      if (isTouchAim) {
+        smoothAimRef.current = { x, y };
+      }
+      const now = performance.now();
+      if (now - lastAimSentAtRef.current < 45) return;
+      lastAimSentAtRef.current = now;
+      send({ type: 'game:fishingAim', x, y });
+      return;
+    }
+
+    if (touchSwimRef.current.active && touchSwimRef.current.pointerId === e.pointerId) {
+      const rawX = e.clientX - touchSwimRef.current.originX;
+      const rawY = e.clientY - touchSwimRef.current.originY;
+      const dist = Math.hypot(rawX, rawY);
+      const maxDrag = 36;
+      if (dist < 4) {
+        touchSwimRef.current.nx = 0;
+        touchSwimRef.current.ny = 0;
+        joyRef.current = { dx: 0, dy: 0 };
+        sendMoveInput(0, 0);
+        return;
+      }
+      const clamped = Math.min(maxDrag, dist);
+      const nx = (rawX / dist) * (clamped / maxDrag);
+      const ny = (rawY / dist) * (clamped / maxDrag);
+      touchSwimRef.current.nx = nx;
+      touchSwimRef.current.ny = ny;
+      joyRef.current = { dx: nx, dy: ny };
+      sendMoveInput(nx, ny);
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (
+      isFisher &&
+      touchAimRef.current.active &&
+      touchAimRef.current.pointerId === e.pointerId
+    ) {
+      touchAimRef.current = { active: false, pointerId: null };
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+      if (state.attemptsLeft <= 0) return;
+      const { x, y } = toWorldCoords(e.clientX, e.clientY);
+      smoothAimRef.current = { x, y };
+      send({ type: 'game:fishingAim', x, y });
+      send({ type: 'game:fishingCast', x, y });
+      return;
+    }
+
+    if (touchSwimRef.current.active && touchSwimRef.current.pointerId === e.pointerId) {
+      touchSwimRef.current = {
+        active: false,
+        pointerId: null,
+        originX: 0,
+        originY: 0,
+        worldOriginX: 0,
+        worldOriginY: 0,
+        nx: 0,
+        ny: 0,
+      };
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+      joyRef.current = { dx: 0, dy: 0 };
+      sendMoveInput(0, 0);
+    }
+  };
+
+  const handleCanvasPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (touchAimRef.current.pointerId === e.pointerId) {
+      touchAimRef.current = { active: false, pointerId: null };
+    }
+    if (touchSwimRef.current.pointerId === e.pointerId) {
+      touchSwimRef.current = {
+        active: false,
+        pointerId: null,
+        originX: 0,
+        originY: 0,
+        worldOriginX: 0,
+        worldOriginY: 0,
+        nx: 0,
+        ny: 0,
+      };
+      joyRef.current = { dx: 0, dy: 0 };
+      sendMoveInput(0, 0);
+    }
   };
 
   const handleJoyMove = (nx: number, ny: number) => {
     if (isFisher) return;
     joyRef.current = { dx: nx, dy: ny };
-    send({ type: 'game:moveInput', dx: nx, dy: ny });
+    sendMoveInput(nx, ny);
   };
 
   const fisher = players.find((p) => p.id === state.fisherId);
@@ -445,22 +656,22 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
   const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2 sm:py-5 space-y-2 sm:space-y-4 pb-36 md:pb-24">
       {/* Top Role & Attempts Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
-        <div className="flex items-center gap-3">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           {fisher && (
             <PlayerAvatar avatar={fisher.avatar} color={fisher.color} size="sm" isBot={fisher.isBot} />
           )}
-          <div>
-              <p className="text-xs font-semibold text-amber-400">
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs font-semibold text-amber-400">
               الدور <span className="font-mono-tabular">{state.turnIndex + 1}</span> من{' '}
               <span className="font-mono-tabular">{state.totalTurns}</span> ·{' '}
               {isFisher ? 'أنت الصياد الآن!' : myFish?.caught ? 'تم اصطيادك!' : 'أنت سمكة متنكرة!'}
             </p>
-            <h2 className="font-display text-base sm:text-xl font-extrabold text-slate-50">
+            <h2 className="font-display text-sm sm:text-xl font-extrabold text-slate-50 leading-snug">
               {isFisher
-                ? 'المس السمكة الحقيقية لرمي السنارة (+50 نقطة)'
+                ? 'المس أو اسحب للتصويب ثم ارفع إصبعك للرمي (+50 نقطة)'
                 : myFish?.caught
                 ? 'انتظر انتهاء دور الصياد…'
                 : `${fisher?.name ?? 'الصياد'} يراقب البركة — اندمج مع أسماك الـ NPC!`}
@@ -468,11 +679,11 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-4 shrink-0">
+        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-4 shrink-0">
           {/* 5 Hook Attempts */}
-          <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
-            <p className="text-[10px] sm:text-[11px] text-slate-400 mb-0.5 sm:mb-1">محاولات الصياد</p>
-            <div dir="ltr" className="flex items-center gap-1.5">
+          <div className="px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800 flex sm:block items-center gap-2">
+            <p className="text-[10px] sm:text-[11px] text-slate-400 sm:mb-1">محاولات الصياد</p>
+            <div dir="ltr" className="flex items-center gap-1 sm:gap-1.5">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Anchor
                   key={i}
@@ -484,21 +695,23 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
             </div>
           </div>
 
-          <div className="text-center px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
+          <div className="text-center px-2.5 py-1 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800 flex sm:block items-center gap-1.5">
             <p className="text-[10px] sm:text-[11px] text-slate-400">الوقت</p>
-            <p className="font-mono-tabular text-lg sm:text-xl font-bold text-slate-100">{secondsLeft}s</p>
+            <p className="font-mono-tabular text-base sm:text-xl font-bold text-slate-100">{secondsLeft}s</p>
           </div>
         </div>
       </div>
 
       {/* Pond Canvas Engine */}
-      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950">
+      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950 w-full aspect-[5/3] max-h-[50dvh] max-w-[calc(50dvh*5/3)] md:max-h-none md:max-w-full touch-canvas-fit mx-auto">
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
-          onPointerDown={handleCanvasClick}
-          className={`w-full aspect-[5/3] max-h-[52dvh] md:max-h-none block touch-none select-none ${
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={handleCanvasPointerCancel}
+          className={`w-full h-full block touch-none select-none ${
             isFisher ? 'cursor-crosshair' : 'cursor-default'
           }`}
         />
@@ -506,7 +719,7 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
         {/* Last Cast Outcome Banner */}
         {state.lastCast && (
           <div
-            className={`absolute top-3 left-1/2 -translate-x-1/2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border text-[11px] sm:text-sm font-bold pointer-events-none whitespace-nowrap ${
+            className={`absolute top-2.5 left-1/2 -translate-x-1/2 px-3 sm:px-4 py-1 sm:py-2 rounded-xl border text-[11px] sm:text-sm font-bold pointer-events-none whitespace-nowrap ${
               state.lastCast.outcome === 'PLAYER'
                 ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
                 : state.lastCast.outcome === 'NPC'
@@ -532,7 +745,7 @@ export function FishingGame({ state, players, youId, send }: FishingGameProps) {
 
       {/* Controls + Live Scores */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="hidden md:flex md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3 sm:gap-4">
+        <div className="hidden md:flex desktop-controls-card md:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3 sm:gap-4">
           {isFisher ? (
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center text-rose-300 shrink-0">

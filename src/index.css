@@ -95,3 +95,24 @@
     animation: none;
   }
 }
+
+@media (pointer: coarse) {
+  .touch-controls-overlay {
+    display: block !important;
+  }
+  .desktop-controls-card {
+    display: none !important;
+  }
+  .touch-canvas-fit {
+    max-height: 50dvh !important;
+    max-width: calc(50dvh * 5 / 3) !important;
+  }
+  .touch-canvas-fit-20-13 {
+    max-height: 50dvh !important;
+    max-width: calc(50dvh * 20 / 13) !important;
+  }
+  .touch-canvas-fit-8-5 {
+    max-height: 50dvh !important;
+    max-width: calc(50dvh * 8 / 5) !important;
+  }
+}

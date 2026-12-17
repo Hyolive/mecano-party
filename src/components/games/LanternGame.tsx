@@ -6,6 +6,11 @@ import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
 import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
+import {
+  createMoveInputDispatcher,
+  syncCanvasSize,
+  useCanvasPointerController,
+} from '../../utils/canvasTouch';
 
 interface LanternGameProps {
   state: LanternState;
@@ -48,12 +53,42 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
   const smoothRunnersRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const prevZapAtRef = useRef(0);
   const prevActivatedCountRef = useRef(0);
-  const lastAimSentAtRef = useRef(0);
 
   const keysRef = useRef<Set<string>>(new Set());
   const joyRef = useRef({ dx: 0, dy: 0 });
   const lastInputSentRef = useRef({ dx: 0, dy: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const moveDispatchRef = useRef<ReturnType<typeof createMoveInputDispatcher> | null>(null);
+  if (!moveDispatchRef.current) {
+    moveDispatchRef.current = createMoveInputDispatcher((msg) => sendRef.current(msg));
+  }
+
+  const myRunnerEarly = state.runners.find((r) => r.playerId === youId);
+  const { handlers: canvasHandlers } = useCanvasPointerController({
+    canvasRef,
+    worldW: WORLD_W,
+    worldH: WORLD_H,
+    padX: 0,
+    padY: 0,
+    isAimer: isGuard,
+    canAct: true,
+    canMove: !isGuard && !myRunnerEarly?.caught,
+    onAim: (wx, wy) => {
+      const st = stateRef.current;
+      const angle = Math.atan2(wy - st.guardY, wx - st.guardX);
+      smoothGuardRef.current.angle = angle;
+      sendRef.current({ type: 'game:lanternAim', angle });
+    },
+    onAct: () => {
+      sendRef.current({ type: 'game:lanternZap' });
+    },
+    onMove: (dx, dy) => {
+      joyRef.current = { dx, dy };
+      moveDispatchRef.current?.sendMove(dx, dy);
+    },
+    resetKey: state.turnIndex,
+  });
 
   useEffect(() => {
     const iv = setInterval(() => setNowMs(Date.now()), 80);
@@ -142,11 +177,7 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
     let rafId = 0;
 
     const draw = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== WORLD_W * dpr || canvas.height !== WORLD_H * dpr) {
-        canvas.width = WORLD_W * dpr;
-        canvas.height = WORLD_H * dpr;
-      }
+      const dpr = syncCanvasSize(canvas, WORLD_W, WORLD_H);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -349,38 +380,9 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isGuard) return;
-    const now = performance.now();
-    if (now - lastAimSentAtRef.current < 50) return;
-    lastAimSentAtRef.current = now;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const wx = ((e.clientX - rect.left) / rect.width) * WORLD_W;
-    const wy = ((e.clientY - rect.top) / rect.height) * WORLD_H;
-    const angle = Math.atan2(wy - state.guardY, wx - state.guardX);
-    send({ type: 'game:lanternAim', angle });
-  };
-
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isGuard) return;
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const rect = canvas.getBoundingClientRect();
-      const wx = ((e.clientX - rect.left) / rect.width) * WORLD_W;
-      const wy = ((e.clientY - rect.top) / rect.height) * WORLD_H;
-      const angle = Math.atan2(wy - state.guardY, wx - state.guardX);
-      smoothGuardRef.current.angle = angle;
-      send({ type: 'game:lanternAim', angle });
-    }
-    send({ type: 'game:lanternZap' });
-  };
-
   const handleJoyMove = (nx: number, ny: number) => {
     joyRef.current = { dx: nx, dy: ny };
-    send({ type: 'game:moveInput', dx: nx, dy: ny });
+    moveDispatchRef.current?.sendMove(nx, ny);
     if (isGuard && (Math.abs(nx) > 0.1 || Math.abs(ny) > 0.1)) {
       send({ type: 'game:lanternAim', angle: Math.atan2(ny, nx) });
     }
@@ -419,13 +421,12 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
         </div>
       </div>
 
-      <div className="rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950">
+      <div className="rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950 w-full aspect-[5/3] max-h-[50dvh] max-w-[calc(50dvh*5/3)] md:max-h-none md:max-w-full touch-canvas-fit mx-auto">
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerDown={handleCanvasPointerDown}
-          className={`w-full aspect-[5/3] max-h-[52dvh] md:max-h-none block touch-none select-none ${isGuard ? 'cursor-crosshair' : 'cursor-default'}`}
+          {...canvasHandlers}
+          className={`w-full h-full block touch-none select-none ${isGuard ? 'cursor-crosshair' : 'cursor-default'}`}
         />
       </div>
 
@@ -460,7 +461,7 @@ export function LanternGame({ state, players, youId, send }: LanternGameProps) {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="hidden md:flex md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
+        <div className="hidden md:flex desktop-controls-card md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 items-center justify-between gap-3">
           {isGuard ? (
             <button
               type="button"

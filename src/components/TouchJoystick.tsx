@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 interface TouchJoystickProps {
   onMove: (dx: number, dy: number) => void;
@@ -33,40 +33,101 @@ export function TouchJoystick({
   label = 'عصا التحكم باللمس',
   size = 'md',
 }: TouchJoystickProps) {
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
   const activePointerIdRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  const lastEmitRef = useRef<{ dx: number; dy: number; at: number }>({ dx: 0, dy: 0, at: 0 });
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
   const style = ACCENT_STYLES[accent];
 
-  const reset = () => {
+  const setKnobTransform = useCallback((x: number, y: number) => {
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+  }, []);
+
+  const emitMove = useCallback((dx: number, dy: number, force = false) => {
+    const isStop = dx === 0 && dy === 0;
+    const now = performance.now();
+    const prev = lastEmitRef.current;
+    if (isStop) {
+      if (prev.dx !== 0 || prev.dy !== 0 || force) {
+        lastEmitRef.current = { dx: 0, dy: 0, at: now };
+        onMoveRef.current(0, 0);
+      }
+      return;
+    }
+    if (!force && now - prev.at < 30) return;
+    if (force || Math.abs(dx - prev.dx) > 0.025 || Math.abs(dy - prev.dy) > 0.025) {
+      lastEmitRef.current = { dx, dy, at: now };
+      onMoveRef.current(dx, dy);
+    }
+  }, []);
+
+  const reset = useCallback(() => {
     activePointerIdRef.current = null;
     setActive(false);
-    setKnob({ x: 0, y: 0 });
-    onMove(0, 0);
-  };
+    setKnobTransform(0, 0);
+    emitMove(0, 0, true);
+  }, [emitMove, setKnobTransform]);
 
-  const updateFromPointer = (el: HTMLDivElement, clientX: number, clientY: number) => {
+  const updateFromPointer = useCallback((el: HTMLDivElement, clientX: number, clientY: number) => {
     const rect = el.getBoundingClientRect();
+    const maxR = rect.width * 0.36;
+    if (maxR <= 0) return;
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.36;
     const rawX = clientX - cx;
     const rawY = clientY - cy;
     const dist = Math.hypot(rawX, rawY);
     if (dist < 4) {
-      setKnob({ x: 0, y: 0 });
-      onMove(0, 0);
+      setKnobTransform(0, 0);
+      emitMove(0, 0);
       return;
     }
     const clamped = Math.min(maxR, dist);
     const nx = (rawX / dist) * (clamped / maxR);
     const ny = (rawY / dist) * (clamped / maxR);
-    setKnob({ x: (rawX / dist) * clamped, y: (rawY / dist) * clamped });
-    onMove(nx, ny);
-  };
+    setKnobTransform((rawX / dist) * clamped, (rawY / dist) * clamped);
+    emitMove(nx, ny);
+  }, [emitMove, setKnobTransform]);
+
+  useEffect(() => {
+    if (disabled && activePointerIdRef.current !== null) {
+      reset();
+    }
+  }, [disabled, reset]);
+
+  useEffect(() => {
+    if (!active) return;
+
+    const onWinMove = (e: PointerEvent) => {
+      if (disabled || activePointerIdRef.current !== e.pointerId || !rootRef.current) return;
+      if (e.target === rootRef.current) return;
+      updateFromPointer(rootRef.current, e.clientX, e.clientY);
+    };
+
+    const onWinEnd = (e: PointerEvent) => {
+      if (activePointerIdRef.current === e.pointerId) {
+        reset();
+      }
+    };
+
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', onWinEnd);
+    window.addEventListener('pointercancel', onWinEnd);
+    return () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinEnd);
+      window.removeEventListener('pointercancel', onWinEnd);
+    };
+  }, [active, disabled, reset, updateFromPointer]);
 
   return (
     <div
+      ref={rootRef}
       role="application"
       aria-label={label}
       onContextMenu={(e) => e.preventDefault()}
@@ -119,12 +180,13 @@ export function TouchJoystick({
 
       {/* Movable thumb knob */}
       <div
+        ref={knobRef}
         className={`${
           size === 'lg' ? 'w-14 h-14' : 'w-11 h-11 sm:w-10 sm:h-10'
-        } rounded-full border-2 pointer-events-none transition-transform duration-75 ${
+        } rounded-full border-2 pointer-events-none will-change-transform ${
           active ? style.knobActive : style.knob
         }`}
-        style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+        style={{ transform: 'translate3d(0px, 0px, 0)' }}
       />
     </div>
   );

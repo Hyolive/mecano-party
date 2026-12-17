@@ -11,7 +11,7 @@ const REACTION_EMOJIS = ['🔥', '😂', '😱', '👏', '💥', '👑'];
 
 export function ReactionBar({ reactions, onReact, hideOnMobile = false }: ReactionBarProps) {
   return (
-    <div className={hideOnMobile ? 'max-md:hidden' : undefined}>
+    <div className={hideOnMobile ? 'max-md:hidden desktop-controls-card' : undefined}>
       {/* Floating live reactions */}
       <div
         className="fixed bottom-16 left-3 sm:bottom-20 sm:left-6 z-40 pointer-events-none flex flex-col items-start gap-2"

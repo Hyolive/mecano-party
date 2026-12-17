@@ -291,11 +291,12 @@ function sendMsg(ws: WebSocket | null, msg: ServerMessage): void {
   ws.send(JSON.stringify(msg));
 }
 
-function broadcastRoom(room: RoomInternal): void {
+function broadcastRoom(room: RoomInternal, skipIfCongested = false): void {
   const baseSnapshot = buildSnapshotForPlayer(room);
 
   for (const player of room.players) {
     if (player.isBot || !player.ws || player.ws.readyState !== WebSocket.OPEN) continue;
+    if (skipIfCongested && player.ws.bufferedAmount > 32768) continue;
 
     // Reveal own chrono / chest choice to the player themselves so UI reflects their selection
     let snapshot = baseSnapshot;
@@ -898,7 +899,7 @@ function startScannerGame(room: RoomInternal): void {
     }
 
     if (tickCounter % 2 === 0) {
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }
   }, 50);
 }
@@ -1658,7 +1659,7 @@ function startFishingGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 50);
   };
 
@@ -1962,7 +1963,7 @@ function startArenaGame(room: RoomInternal): void {
       return;
     }
 
-    broadcastRoom(room);
+    broadcastRoom(room, true);
   }, 50);
 }
 
@@ -2175,7 +2176,7 @@ function startCrowdGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 50);
   };
 
@@ -2476,7 +2477,7 @@ function startSumoGame(room: RoomInternal): void {
       return;
     }
 
-    broadcastRoom(room);
+    broadcastRoom(room, true);
   }, 50);
 }
 
@@ -2684,7 +2685,7 @@ function startKitchenGame(room: RoomInternal): void {
       return;
     }
 
-    broadcastRoom(room);
+    broadcastRoom(room, true);
   }, 50);
 }
 
@@ -2940,7 +2941,7 @@ function startLanternGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 50);
   };
 
@@ -3129,7 +3130,7 @@ function startSniperGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 50);
   };
 
@@ -3400,7 +3401,7 @@ function startMuseumGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 50);
   };
 
@@ -3848,7 +3849,7 @@ function startDanceGame(room: RoomInternal): void {
         return;
       }
 
-      broadcastRoom(room);
+      broadcastRoom(room, true);
     }, 55);
 
     danceBeatStepsMap.set(room.code, playerSteppedBeat);
@@ -4190,7 +4191,7 @@ function startKartGame(room: RoomInternal): void {
       return;
     }
 
-    broadcastRoom(room);
+    broadcastRoom(room, true);
   }, 50);
 }
 

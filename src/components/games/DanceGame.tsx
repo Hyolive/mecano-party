@@ -6,6 +6,11 @@ import { PlayerAvatar } from '../PlayerAvatar';
 import { TouchJoystick } from '../TouchJoystick';
 import { OnScreenControls } from '../OnScreenControls';
 import { soundFX } from '../../utils/sound';
+import {
+  createMoveInputDispatcher,
+  syncCanvasSize,
+  useCanvasPointerController,
+} from '../../utils/canvasTouch';
 
 interface DanceGameProps {
   state: DanceState;
@@ -53,7 +58,28 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
   const ripplesRef = useRef<CatchRipple[]>([]);
   const lastCatchIdRef = useRef(0);
   const lastBeatIdRef = useRef(0);
-  const lastAimSentAtRef = useRef(0);
+
+  const moveDispatchRef = useRef<ReturnType<typeof createMoveInputDispatcher> | null>(null);
+  if (!moveDispatchRef.current) {
+    moveDispatchRef.current = createMoveInputDispatcher((msg) => sendRef.current(msg));
+  }
+
+  const myDancerEarly = state.dancers.find((d) => d.playerId === youId);
+  const { touchAimActiveRef, handlers: canvasHandlers } = useCanvasPointerController({
+    canvasRef,
+    worldW: WORLD_W,
+    worldH: WORLD_H,
+    padX: 30,
+    padY: 30,
+    isAimer: isDj,
+    canAct: state.attemptsLeft > 0,
+    canMove: !isDj && !myDancerEarly?.eliminated,
+    smoothAimRef,
+    onAim: (x, y) => sendRef.current({ type: 'game:danceAim', x, y }),
+    onAct: (x, y) => sendRef.current({ type: 'game:danceCatch', x, y }),
+    onMove: (dx, dy) => moveDispatchRef.current?.sendMove(dx, dy),
+    resetKey: state.turnIndex,
+  });
 
   useEffect(() => {
     smoothDancersRef.current.clear();
@@ -97,11 +123,7 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
     const draw = (nowPerf: number) => {
       const t = (nowPerf - startPerf) / 1000;
       const nowEpoch = Date.now();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== WORLD_W * dpr || canvas.height !== WORLD_H * dpr) {
-        canvas.width = WORLD_W * dpr;
-        canvas.height = WORLD_H * dpr;
-      }
+      const dpr = syncCanvasSize(canvas, WORLD_W, WORLD_H);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -270,8 +292,10 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
       }
 
       // 4. DJ Spotlight Reticle
-      smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.42;
-      smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.42;
+      if (!touchAimActiveRef.current.active) {
+        smoothAimRef.current.x += (st.aimX - smoothAimRef.current.x) * 0.42;
+        smoothAimRef.current.y += (st.aimY - smoothAimRef.current.y) * 0.42;
+      }
       ctx.save();
       ctx.translate(smoothAimRef.current.x, smoothAimRef.current.y);
       ctx.beginPath();
@@ -291,37 +315,9 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const toWorld = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 400, y: 240 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.max(30, Math.min(WORLD_W - 30, ((clientX - rect.left) / rect.width) * WORLD_W)),
-      y: Math.max(30, Math.min(WORLD_H - 30, ((clientY - rect.top) / rect.height) * WORLD_H)),
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDj) return;
-    const now = performance.now();
-    if (now - lastAimSentAtRef.current < 55) return;
-    lastAimSentAtRef.current = now;
-    const { x, y } = toWorld(e.clientX, e.clientY);
-    send({ type: 'game:danceAim', x, y });
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDj || state.attemptsLeft <= 0) return;
-    e.preventDefault();
-    const { x, y } = toWorld(e.clientX, e.clientY);
-    smoothAimRef.current = { x, y };
-    send({ type: 'game:danceAim', x, y });
-    send({ type: 'game:danceCatch', x, y });
-  };
-
   const handleJoyMove = (nx: number, ny: number) => {
     if (isDj) return;
-    send({ type: 'game:moveInput', dx: nx, dy: ny });
+    moveDispatchRef.current?.sendMove(nx, ny);
   };
 
   const triggerStep = (dir: DanceDirection) => {
@@ -404,13 +400,12 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
         </div>
       </div>
 
-      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950">
+      <div className="relative rounded-2xl overflow-hidden border-2 border-slate-800 bg-slate-950 w-full aspect-[5/3] max-h-[46dvh] max-w-[calc(46dvh*5/3)] md:max-h-none md:max-w-full touch-canvas-fit mx-auto">
         <canvas
           ref={canvasRef}
           onContextMenu={(e) => e.preventDefault()}
-          onPointerMove={handlePointerMove}
-          onPointerDown={handlePointerDown}
-          className={`w-full aspect-[5/3] max-h-[46dvh] md:max-h-none block touch-none select-none ${isDj ? 'cursor-crosshair' : 'cursor-default'}`}
+          {...canvasHandlers}
+          className={`w-full h-full block touch-none select-none ${isDj ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {state.lastCatch && (
@@ -474,7 +469,7 @@ export function DanceGame({ state, players, youId, send }: DanceGameProps) {
       </OnScreenControls>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
-        <div className="hidden md:block md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4">
+        <div className="hidden md:block desktop-controls-card md:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4">
           {isDj ? (
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
