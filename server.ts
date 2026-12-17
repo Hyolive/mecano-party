@@ -42,6 +42,10 @@ import type {
   MuseumState,
   MuseumStatue,
   MuseumThief,
+  NpcAction,
+  NpcObjective,
+  NpcPerson,
+  NpcState,
   Player,
   PlayerColor,
   PodiumAward,
@@ -73,6 +77,7 @@ const ALL_GAMES: MiniGameId[] = [
   'bomb',
   'fishing',
   'arena',
+  'npc',
   'crowd',
   'sumo',
   'kitchen',
@@ -337,6 +342,42 @@ function broadcastRoom(room: RoomInternal, skipIfCongested = false): void {
           fishes: maskedFishes,
         } as FishingState,
       };
+    } else if (room.miniGame?.type === 'npc') {
+      const ng = room.miniGame;
+      const myKiller = ng.people.find((person) => person.playerId === ng.killerId);
+      const maskedPeople = ng.people.map((person, index) => {
+        if (person.eliminated || person.playerId === player.id) return person;
+        return {
+          ...person,
+          id: person.isNpc ? person.id : `npc_unknown_${index}`,
+          isNpc: true,
+          playerId: null,
+        };
+      });
+      snapshot = {
+        ...baseSnapshot,
+        miniGame: {
+          ...ng,
+          isKiller: ng.killerId === player.id,
+          attackReady:
+            ng.killerId === player.id &&
+            Boolean(
+              myKiller &&
+                ng.people.some(
+                  (person) =>
+                    !person.isNpc &&
+                    person.playerId !== ng.killerId &&
+                    !person.eliminated &&
+                    Math.hypot(person.x - myKiller.x, person.y - myKiller.y) <= 36
+                )
+            ),
+          killerId: ng.ended || ng.killerId === player.id ? ng.killerId : '',
+          people: maskedPeople,
+          objectivesByPlayer:
+            ng.killerId === player.id ? {} : { [player.id]: ng.objectivesByPlayer[player.id] },
+          scores: ng.ended ? ng.scores : { [player.id]: ng.scores[player.id] ?? 0 },
+        } as NpcState,
+      };
     } else if (room.miniGame?.type === 'crowd') {
       const cg = room.miniGame;
       const maskedPeople = cg.people.map((p) => {
@@ -599,6 +640,9 @@ function launchMiniGame(room: RoomInternal, gameId: MiniGameId): void {
       break;
     case 'arena':
       startArenaGame(room);
+      break;
+    case 'npc':
+      startNpcGame(room);
       break;
     case 'crowd':
       startCrowdGame(room);
@@ -1970,6 +2014,308 @@ function startArenaGame(room: RoomInternal): void {
 
     broadcastRoom(room, true);
   }, 50);
+}
+
+// ============================================================================
+// MINI-GAME: NPC CROWD HUNT
+// ============================================================================
+const NPC_WORLD_MIN_X = 34;
+const NPC_WORLD_MAX_X = 766;
+const NPC_WORLD_MIN_Y = 48;
+const NPC_WORLD_MAX_Y = 432;
+const NPC_CIVILIAN_COUNT = 48;
+const NPC_ACTIONS: NpcAction[] = ['WALK', 'DANCE', 'RUN', 'SIT'];
+
+function randomNpcAction(): NpcAction {
+  return NPC_ACTIONS[Math.floor(Math.random() * NPC_ACTIONS.length)] ?? 'WALK';
+}
+
+function randomNpcPosition(): { x: number; y: number } {
+  return {
+    x: NPC_WORLD_MIN_X + 18 + Math.random() * (NPC_WORLD_MAX_X - NPC_WORLD_MIN_X - 36),
+    y: NPC_WORLD_MIN_Y + 18 + Math.random() * (NPC_WORLD_MAX_Y - NPC_WORLD_MIN_Y - 36),
+  };
+}
+
+function startNpcGame(room: RoomInternal): void {
+  room.moveInputs = {};
+  room.phaseEndsAt = null;
+  const killer = room.players[Math.floor(Math.random() * room.players.length)];
+  if (!killer) return;
+
+  const now = Date.now();
+  const objectivesByPlayer: Record<string, NpcObjective> = {};
+  const scores: Record<string, number> = {};
+  const objectiveKinds: NpcObjective['kind'][] = ['COLLECT', 'DANCE', 'RUN', 'SIT', 'WALK'];
+  for (const player of room.players) {
+    scores[player.id] = 0;
+    if (player.id !== killer.id) {
+      const kind = objectiveKinds[Math.floor(Math.random() * objectiveKinds.length)] ?? 'COLLECT';
+      objectivesByPlayer[player.id] = { kind, progress: 0, target: 3 + Math.floor(Math.random() * 3) };
+    }
+  }
+
+  const people: NpcPerson[] = [];
+  for (let i = 0; i < NPC_CIVILIAN_COUNT; i++) {
+    const pos = randomNpcPosition();
+    people.push({
+      id: `npc_civilian_${i}`,
+      isNpc: true,
+      playerId: null,
+      ...pos,
+      vx: 0,
+      vy: 0,
+      facing: Math.random() * Math.PI * 2,
+      variant: Math.floor(Math.random() * 5),
+      action: randomNpcAction(),
+      actionUntil: now + 800 + Math.random() * 2200,
+      actionCooldownUntil: 0,
+      nextAiActionAt: now + 600 + Math.random() * 1600,
+      eliminated: false,
+    });
+  }
+
+  for (const player of room.players) {
+    people.push({
+      id: `npc_player_${player.id}`,
+      isNpc: false,
+      playerId: player.id,
+      ...randomNpcPosition(),
+      vx: 0,
+      vy: 0,
+      facing: Math.random() * Math.PI * 2,
+      variant: Math.floor(Math.random() * 5),
+      action: 'WALK',
+      actionUntil: 0,
+      actionCooldownUntil: 0,
+      nextAiActionAt: now + 900,
+      eliminated: false,
+    });
+  }
+
+  const items = Array.from({ length: 14 }, (_, id) => ({
+    id,
+    ...randomNpcPosition(),
+    active: true,
+    respawnAt: 0,
+  }));
+  const state: NpcState = {
+    type: 'npc',
+    killerId: killer.id,
+    isKiller: false,
+    attackReady: false,
+    people,
+    items,
+    objectivesByPlayer,
+    scores,
+    lastKill: null,
+    killCount: 0,
+    ended: false,
+    winner: null,
+  };
+  room.miniGame = state;
+  broadcastRoom(room);
+
+  const interval = addRoomInterval(room, () => {
+    const st = room.miniGame;
+    if (!st || st.type !== 'npc' || st.ended) return;
+    const tickNow = Date.now();
+
+    for (const person of st.people) {
+      if (person.eliminated) continue;
+      const owner = person.playerId ? room.players.find((player) => player.id === person.playerId) : null;
+      let move = person.playerId ? room.moveInputs[person.playerId] ?? { dx: 0, dy: 0 } : { dx: 0, dy: 0 };
+
+      if (person.isNpc) {
+        if (tickNow >= person.nextAiActionAt) {
+          person.action = randomNpcAction();
+          person.actionUntil = tickNow + 900 + Math.random() * 1800;
+          person.nextAiActionAt = person.actionUntil + 500 + Math.random() * 1800;
+          if (person.action !== 'SIT' && person.action !== 'DANCE') {
+            person.facing += (Math.random() - 0.5) * 2.4;
+          }
+        }
+        if (person.action === 'SIT' || person.action === 'DANCE' || tickNow >= person.actionUntil) {
+          person.vx = 0;
+          person.vy = 0;
+        } else {
+          const speed = person.action === 'RUN' ? 2.5 : 1.25;
+          person.vx = Math.cos(person.facing) * speed;
+          person.vy = Math.sin(person.facing) * speed;
+        }
+      } else {
+        const objective = person.playerId ? st.objectivesByPlayer[person.playerId] : undefined;
+        if (owner?.isBot && person.playerId) {
+          if (person.playerId === st.killerId) {
+            const target = st.people
+              .filter((other) => !other.isNpc && other.playerId !== st.killerId && !other.eliminated)
+              .sort(
+                (a, b) =>
+                  Math.hypot(a.x - person.x, a.y - person.y) -
+                  Math.hypot(b.x - person.x, b.y - person.y)
+              )[0];
+            if (target) {
+              person.action = 'RUN';
+              const dx = target.x - person.x;
+              const dy = target.y - person.y;
+              const distance = Math.hypot(dx, dy) || 1;
+              move = { dx: dx / distance, dy: dy / distance };
+              if (distance <= 35) handleNpcAttack(room, owner.id);
+            }
+          } else if (objective && objective.progress < objective.target) {
+            if (objective.kind === 'COLLECT') {
+              const target = st.items
+                .filter((item) => item.active)
+                .sort(
+                  (a, b) =>
+                    Math.hypot(a.x - person.x, a.y - person.y) -
+                    Math.hypot(b.x - person.x, b.y - person.y)
+                )[0];
+              if (target) {
+                person.action = 'RUN';
+                const dx = target.x - person.x;
+                const dy = target.y - person.y;
+                const distance = Math.hypot(dx, dy) || 1;
+                move = { dx: dx / distance, dy: dy / distance };
+              }
+            } else if (tickNow >= person.actionCooldownUntil) {
+              applyNpcAction(room, owner.id, objective.kind);
+            }
+          }
+        } else if (tickNow >= person.actionUntil) {
+          person.action = 'WALK';
+        }
+
+        if (person.action === 'SIT' || person.action === 'DANCE') {
+          person.vx = 0;
+          person.vy = 0;
+        } else if (Math.hypot(move.dx, move.dy) > 0.05) {
+          person.facing = Math.atan2(move.dy, move.dx);
+          const speed = person.action === 'RUN' ? 3.1 : 2;
+          person.vx = move.dx * speed;
+          person.vy = move.dy * speed;
+        } else {
+          person.vx = 0;
+          person.vy = 0;
+        }
+      }
+
+      person.x = Math.max(NPC_WORLD_MIN_X, Math.min(NPC_WORLD_MAX_X, person.x + person.vx));
+      person.y = Math.max(NPC_WORLD_MIN_Y, Math.min(NPC_WORLD_MAX_Y, person.y + person.vy));
+    }
+
+    for (const item of st.items) {
+      if (!item.active && tickNow >= item.respawnAt) {
+        Object.assign(item, randomNpcPosition(), { active: true, respawnAt: 0 });
+      }
+    }
+
+    for (const person of st.people) {
+      if (person.isNpc || person.eliminated || person.playerId === st.killerId) continue;
+      const objective = st.objectivesByPlayer[person.playerId ?? ''];
+      if (!objective || objective.kind !== 'COLLECT' || objective.progress >= objective.target) continue;
+      const item = st.items.find(
+        (candidate) => candidate.active && Math.hypot(candidate.x - person.x, candidate.y - person.y) <= 22
+      );
+      if (!item) continue;
+      item.active = false;
+      item.respawnAt = tickNow + 3500;
+      objective.progress += 1;
+      st.scores[person.playerId ?? ''] = (st.scores[person.playerId ?? ''] ?? 0) + 15;
+    }
+
+    const survivors = st.people.filter(
+      (person) => !person.isNpc && person.playerId !== st.killerId && !person.eliminated
+    );
+    const killerWon = survivors.length === 0;
+    const survivorsWon =
+      survivors.length > 0 &&
+      survivors.every((person) => {
+        const objective = st.objectivesByPlayer[person.playerId ?? ''];
+        return Boolean(objective && objective.progress >= objective.target);
+      });
+
+    if (killerWon || survivorsWon) {
+      st.ended = true;
+      st.winner = killerWon ? 'KILLER' : 'CROWD';
+      if (killerWon) {
+        st.scores[st.killerId] = (st.scores[st.killerId] ?? 0) + 80;
+      } else {
+        for (const survivor of survivors) {
+          if (survivor.playerId) {
+            st.scores[survivor.playerId] = (st.scores[survivor.playerId] ?? 0) + 80;
+          }
+        }
+      }
+      room.phaseEndsAt = null;
+      broadcastRoom(room);
+      clearInterval(interval);
+      room.intervals.delete(interval);
+      const summary: RoundSummaryEntry[] = room.players.map((player) => {
+        const points = st.scores[player.id] ?? 0;
+        const won = st.winner === 'KILLER' ? player.id === st.killerId : player.id !== st.killerId;
+        return {
+          playerId: player.id,
+          delta: points,
+          reason: won ? `فوز في لعبة NPC (+${points} نقطة)` : `نقاط المهام: ${points}`,
+        };
+      });
+      addRoomTimeout(room, () => concludeRound(room, summary), 1400);
+      return;
+    }
+
+    broadcastRoom(room, true);
+  }, 50);
+}
+
+function applyNpcAction(room: RoomInternal, playerId: string, action: NpcAction): void {
+  const st = room.miniGame;
+  if (!st || st.type !== 'npc' || st.ended || !NPC_ACTIONS.includes(action)) return;
+  const person = st.people.find((candidate) => candidate.playerId === playerId && !candidate.eliminated);
+  if (!person || Date.now() < person.actionCooldownUntil) return;
+
+  const now = Date.now();
+  person.action = action;
+  person.actionUntil = now + 1600;
+  person.actionCooldownUntil = now + 900;
+  const objective = st.objectivesByPlayer[playerId];
+  if (
+    playerId !== st.killerId &&
+    objective &&
+    objective.kind === action &&
+    objective.progress < objective.target
+  ) {
+    objective.progress += 1;
+    st.scores[playerId] = (st.scores[playerId] ?? 0) + 10;
+  }
+  broadcastRoom(room);
+}
+
+function handleNpcAttack(room: RoomInternal, playerId: string): void {
+  const st = room.miniGame;
+  if (!st || st.type !== 'npc' || st.ended || st.killerId !== playerId) return;
+  const killer = st.people.find((person) => person.playerId === playerId && !person.eliminated);
+  if (!killer || Date.now() < killer.actionCooldownUntil) return;
+  const target = st.people
+    .filter((person) => !person.isNpc && person.playerId !== playerId && !person.eliminated)
+    .sort(
+      (a, b) =>
+        Math.hypot(a.x - killer.x, a.y - killer.y) -
+        Math.hypot(b.x - killer.x, b.y - killer.y)
+    )[0];
+  if (!target || Math.hypot(target.x - killer.x, target.y - killer.y) > 36) return;
+
+  const now = Date.now();
+  killer.action = 'SIT';
+  killer.actionUntil = now + 500;
+  killer.actionCooldownUntil = now + 1100;
+  target.eliminated = true;
+  target.vx = 0;
+  target.vy = 0;
+  st.killCount += 1;
+  st.scores[playerId] = (st.scores[playerId] ?? 0) + 25;
+  st.lastKill = { x: target.x, y: target.y, killId: st.killCount, createdAt: now };
+  broadcastRoom(room);
 }
 
 // ============================================================================
@@ -4852,6 +5198,16 @@ function handleClientMessage(ws: WebSocket, raw: string): void {
       } else {
         room.moveInputs[player.id] = { dx: msg.dx, dy: msg.dy };
       }
+      return;
+    }
+
+    case 'game:npcAction': {
+      applyNpcAction(room, player.id, msg.action);
+      return;
+    }
+
+    case 'game:npcAttack': {
+      handleNpcAttack(room, player.id);
       return;
     }
 

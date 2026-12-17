@@ -18,6 +18,7 @@ interface LobbyViewProps {
 const ALL_GAME_IDS: MiniGameId[] = [
   'bomb',
   'fishing',
+  'npc',
   'crowd',
   'sniper',
   'museum',

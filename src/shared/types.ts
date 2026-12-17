@@ -10,6 +10,7 @@ export type MiniGameId =
   | 'reflex'
   | 'fishing'
   | 'arena'
+  | 'npc'
   | 'crowd'
   | 'sumo'
   | 'kitchen'
@@ -199,6 +200,56 @@ export interface ArenaState {
   saws: ArenaSawHazard[];
   scores: Record<string, number>;
   timeLeftMs: number;
+}
+
+export type NpcAction = 'WALK' | 'DANCE' | 'RUN' | 'SIT';
+
+export type NpcObjectiveKind = 'COLLECT' | 'DANCE' | 'RUN' | 'SIT' | 'WALK';
+
+export interface NpcPerson {
+  id: string;
+  isNpc: boolean;
+  playerId: string | null;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  variant: number;
+  action: NpcAction;
+  actionUntil: number;
+  actionCooldownUntil: number;
+  nextAiActionAt: number;
+  eliminated: boolean;
+}
+
+export interface NpcObjective {
+  kind: NpcObjectiveKind;
+  progress: number;
+  target: number;
+}
+
+export interface NpcItem {
+  id: number;
+  x: number;
+  y: number;
+  active: boolean;
+  respawnAt: number;
+}
+
+export interface NpcState {
+  type: 'npc';
+  killerId: string;
+  isKiller: boolean;
+  attackReady: boolean;
+  people: NpcPerson[];
+  items: NpcItem[];
+  objectivesByPlayer: Record<string, NpcObjective>;
+  scores: Record<string, number>;
+  lastKill: { x: number; y: number; killId: number; createdAt: number } | null;
+  killCount: number;
+  ended: boolean;
+  winner: 'KILLER' | 'CROWD' | null;
 }
 
 export interface CrowdObjectiveItem {
@@ -557,6 +608,7 @@ export type MiniGameState =
   | ReflexState
   | FishingState
   | ArenaState
+  | NpcState
   | CrowdState
   | SumoState
   | KitchenState
@@ -737,6 +789,22 @@ export const MINI_GAME_CATALOG: Record<MiniGameId, MiniGameCatalogItem> = {
     scoringRule: '+20 نقطة لكل ترس ذهبي · -15 نقطة عند لمس المنشار الدوار.',
     durationLabel: '22 ث',
     controlsHint: 'WASD / الأسهم أو عصا التحكم على الشاشة',
+  },
+  npc: {
+    id: 'npc',
+    title: 'NPC — داخل الحشد',
+    category: 'تخفي ومطاردة',
+    shortRule:
+      'حتى 5 لاعبين يختلطون بـ48 من المارة الآليين. لاعب واحد هو القاتل، والبقية ينجزون أهدافاً مختلفة دون لفت الانتباه.',
+    detailedSteps: [
+      'يتخفى القاتل بين 48 من المارة ويحاول الاقتراب من اللاعبين الآخرين قبل تنفيذ حركة الطعن.',
+      'يتحرك الجميع بعصا اللمس، ويستطيعون تقليد المارة بالمشي أو الركض أو الرقص أو الجلوس.',
+      'لكل لاعب هدف عشوائي خاص: اجمع أغراضاً أو كرر حركة معينة. لا يراه سواك.',
+      'يفوز القاتل إذا قضى على الجميع؛ ويفوز الناجون إذا أكملوا أهدافهم.',
+    ],
+    scoringRule: 'الفريق الناجي +80 نقطة · القاتل +80 نقطة إذا قضى على الجميع.',
+    durationLabel: 'حتى إكمال الأهداف',
+    controlsHint: 'عصا الحركة + أزرار تقليد المارة؛ القاتل يحتاج الاقتراب لاستخدام الطعنة',
   },
   crowd: {
     id: 'crowd',
@@ -971,6 +1039,13 @@ export type ClientMessage =
       type: 'game:moveInput';
       dx: number;
       dy: number;
+    }
+  | {
+      type: 'game:npcAction';
+      action: NpcAction;
+    }
+  | {
+      type: 'game:npcAttack';
     }
   | {
       type: 'game:fishingAim';

@@ -15,6 +15,7 @@ import { MemoryGame } from './components/games/MemoryGame';
 import { ReflexGame } from './components/games/ReflexGame';
 import { FishingGame } from './components/games/FishingGame';
 import { ArenaGame } from './components/games/ArenaGame';
+import { NpcGame } from './components/games/NpcGame';
 import { CrowdGame } from './components/games/CrowdGame';
 import { SumoGame } from './components/games/SumoGame';
 import { KitchenGame } from './components/games/KitchenGame';
@@ -294,6 +295,14 @@ export default function App() {
             )}
             {snapshot.miniGame.type === 'arena' && (
               <ArenaGame
+                state={snapshot.miniGame}
+                players={snapshot.players}
+                youId={youId}
+                send={send}
+              />
+            )}
+            {snapshot.miniGame.type === 'npc' && (
+              <NpcGame
                 state={snapshot.miniGame}
                 players={snapshot.players}
                 youId={youId}
