@@ -201,6 +201,21 @@ export interface ArenaState {
   timeLeftMs: number;
 }
 
+export interface CrowdObjectiveItem {
+  id: number;
+  x: number;
+  y: number;
+  kind: 'CASE' | 'KEY' | 'PARCEL' | 'GEM';
+  active: boolean;
+}
+
+export interface CrowdPickupPulse {
+  id: number;
+  x: number;
+  y: number;
+  createdAt: number;
+}
+
 export interface CrowdPerson {
   id: string;
   isNpc: boolean;
@@ -221,6 +236,7 @@ export interface CrowdState {
   totalTurns: number;
   sniperId: string;
   attemptsLeft: number;
+  maxAttempts: number;
   aimX: number;
   aimY: number;
   lastShot: {
@@ -231,8 +247,12 @@ export interface CrowdState {
     shotId: number;
   } | null;
   people: CrowdPerson[];
+  objectives: CrowdObjectiveItem[];
+  objectivesTarget: number;
+  objectivesByPlayer: Record<string, number>;
+  pickupPulses: CrowdPickupPulse[];
   scoresThisGame: Record<string, number>;
-  timeLeftMs: number;
+  timeLeftMs: number | null;
 }
 
 export interface SumoTile {
@@ -723,15 +743,15 @@ export const MINI_GAME_CATALOG: Record<MiniGameId, MiniGameCatalogItem> = {
     title: 'المتخفي في الزحام',
     category: 'تمويه وقنص',
     shortRule:
-      'قناص واحد يبحث عن اللاعبين المختبئين وسط 25 من المارة الآليين (NPC) في الساحة. يتبادل الجميع دور القناص!',
+      'قناص واحد بـ 10 طلقات يبحث عن اللاعبين وسط 40 من المارة الآليين (NPC)، بينما يجمع المتخفون 4 أهداف في الساحة بلا حد زمني!',
     detailedSteps: [
-      'إذا كنت متخفياً: امشِ وتوقف والتف بشكل طبيعي وسط الـ 25 NPC حتى لا يشك القناص بك.',
-      'إذا كنت القناص: راقب السلوك الغريب وأطلق النار بـ 5 طلقات محدودة لصيد اللاعبين الحقيقيين.',
-      'كل دور ينتقل منصب القناص إلى اللاعب التالي حتى يلعب الجميع هذا الدور.',
+      'إذا كنت متخفياً: اجمع 4 أهداف مضيئة وسط الـ 40 NPC وتحرك بتلقائية حتى لا يكتشفك القناص.',
+      'عند جمع أي هدف تظهر موجة تنبيه في الساحة تساعد القناص على تحديد مكانك التقريبي!',
+      'إذا كنت القناص: راقب الأهداف والموجات واضغط لاقتناص اللاعبين بـ 10 طلقات (بدون وقت محدد).',
     ],
-    scoringRule: 'القناص +55 نقطة لكل لاعب (-10 على NPC) · الناجي +35 نقطة في كل دور.',
-    durationLabel: 'دور لكل لاعب',
-    controlsHint: 'القناص: انقر للإطلاق · المتخفي: الأسهم / WASD أو عصا التحكم',
+    scoringRule: 'القناص +55 نقطة لكل لاعب (-10 على NPC) · المتخفي +25 لكل هدف و+40 للإكمال و+35 للنجاة.',
+    durationLabel: 'بلا وقت (أهداف)',
+    controlsHint: 'القناص: اسحب وصوّب بـ 10 طلقات · المتخفي: اجمع 4 أهداف بعصا التحكم',
   },
   sumo: {
     id: 'sumo',
@@ -745,7 +765,7 @@ export const MINI_GAME_CATALOG: Record<MiniGameId, MiniGameCatalogItem> = {
       'كل سقوط لخصم يمنح الباقين نقاط صمود، وآخر صامد ينال مكافأة كبيرة.',
     ],
     scoringRule: '+30 نقطة عن كل خصم يسقط قبلك · +60 مكافأة للناجين في النهاية.',
-    durationLabel: '24 ث',
+    durationLabel: '36 ث',
     controlsHint: 'WASD / الأسهم للانزلاق · المسافة للاندفاع القوي',
   },
   kitchen: {

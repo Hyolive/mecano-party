@@ -348,6 +348,11 @@ function broadcastRoom(room: RoomInternal, skipIfCongested = false): void {
         miniGame: {
           ...cg,
           people: maskedPeople,
+          objectivesByPlayer:
+            player.id === cg.sniperId
+              ? {}
+              : { [player.id]: cg.objectivesByPlayer[player.id] ?? 0 },
+          pickupPulses: player.id === cg.sniperId ? cg.pickupPulses : [],
         } as CrowdState,
       };
     } else if (room.miniGame?.type === 'lantern') {
@@ -1968,7 +1973,7 @@ function startArenaGame(room: RoomInternal): void {
 }
 
 // ============================================================================
-// MINI-GAME 9: AL-MUTAKHAFFI FI AL-ZIHAM (CROWD SNIPER WITH 25 NPCS)
+// MINI-GAME 9: AL-MUTAKHAFFI FI AL-ZIHAM (CROWD SNIPER WITH 40 NPCS)
 // ============================================================================
 const CROWD_MIN_X = 46;
 const CROWD_MAX_X = 754;
@@ -1987,12 +1992,21 @@ function startCrowdGame(room: RoomInternal): void {
     room.crowdTurnEnding = false;
 
     const sniper = room.players[turnIndex % room.players.length];
-    const turnDuration = 14000;
-    const turnEndAt = Date.now() + turnDuration;
-    room.phaseEndsAt = turnEndAt;
+    room.phaseEndsAt = null;
 
     const people: CrowdPerson[] = [];
-    const npcCount = 25;
+    const npcCount = 40;
+    const objectivesTarget = 4;
+    const objectiveKinds = ['CASE', 'KEY', 'PARCEL', 'GEM'] as const;
+    let nextObjectiveId = 0;
+    let nextPulseId = 0;
+    const spawnObjective = () => ({
+      id: nextObjectiveId++,
+      x: CROWD_MIN_X + 25 + Math.random() * (CROWD_MAX_X - CROWD_MIN_X - 50),
+      y: CROWD_MIN_Y + 25 + Math.random() * (CROWD_MAX_Y - CROWD_MIN_Y - 50),
+      kind: objectiveKinds[Math.floor(Math.random() * objectiveKinds.length)] ?? 'CASE',
+      active: true,
+    });
 
     for (let i = 0; i < npcCount; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -2045,13 +2059,20 @@ function startCrowdGame(room: RoomInternal): void {
       turnIndex,
       totalTurns,
       sniperId: sniper.id,
-      attemptsLeft: 5,
+      attemptsLeft: 10,
+      maxAttempts: 10,
       aimX: 400,
       aimY: 240,
       lastShot: null,
       people: shuffledPeople,
+      objectives: Array.from({ length: Math.max(6, (room.players.length - 1) * 2) }, spawnObjective),
+      objectivesTarget,
+      objectivesByPlayer: Object.fromEntries(
+        room.players.filter((p) => p.id !== sniper.id).map((p) => [p.id, 0])
+      ),
+      pickupPulses: [],
       scoresThisGame: { ...scoresThisGame },
-      timeLeftMs: turnDuration,
+      timeLeftMs: null,
     };
     room.miniGame = state;
     broadcastRoom(room);
@@ -2064,10 +2085,7 @@ function startCrowdGame(room: RoomInternal): void {
       const st = room.miniGame;
       if (!st || st.type !== 'crowd') return;
       const now = Date.now();
-
-      if (!turnEndScheduled) {
-        st.timeLeftMs = Math.max(0, turnEndAt - now);
-      }
+      st.pickupPulses = st.pickupPulses.filter((pulse) => now - pulse.createdAt < 5500);
 
       for (const person of st.people) {
         if (person.eliminated) continue;
@@ -2090,7 +2108,20 @@ function startCrowdGame(room: RoomInternal): void {
         } else {
           const ai = aiBehavior.get(person.id);
           if (ai) {
-            if (now >= ai.nextSwitchAt) {
+            const objectiveCount = person.playerId
+              ? st.objectivesByPlayer[person.playerId] ?? 0
+              : objectivesTarget;
+            if (owner?.isBot && person.playerId && objectiveCount < objectivesTarget) {
+              const target = st.objectives
+                .filter((objective) => objective.active)
+                .sort((a, b) => Math.hypot(a.x - person.x, a.y - person.y) - Math.hypot(b.x - person.x, b.y - person.y))[0];
+              if (target) {
+                person.paused = false;
+                ai.targetAngle = Math.atan2(target.y - person.y, target.x - person.x);
+                ai.speed = 1.6;
+                ai.nextSwitchAt = now + 350;
+              }
+            } else if (now >= ai.nextSwitchAt) {
               if (person.paused || Math.random() < 0.65) {
                 person.paused = false;
                 ai.targetAngle = person.facing + (Math.random() - 0.5) * 2.4;
@@ -2122,6 +2153,32 @@ function startCrowdGame(room: RoomInternal): void {
         person.y = Math.max(CROWD_MIN_Y, Math.min(CROWD_MAX_Y, person.y + person.vy));
       }
 
+      for (const person of st.people) {
+        if (person.isNpc || person.eliminated || !person.playerId) continue;
+        const objectiveCount = st.objectivesByPlayer[person.playerId] ?? 0;
+        if (objectiveCount >= objectivesTarget) continue;
+        const objectiveIndex = st.objectives.findIndex(
+          (objective) => objective.active && Math.hypot(objective.x - person.x, objective.y - person.y) <= 23
+        );
+        if (objectiveIndex < 0) continue;
+
+        const objective = st.objectives[objectiveIndex];
+        if (!objective) continue;
+        const nextCount = objectiveCount + 1;
+        st.objectivesByPlayer[person.playerId] = nextCount;
+        st.scoresThisGame[person.playerId] = (st.scoresThisGame[person.playerId] ?? 0) + 25;
+        if (nextCount === objectivesTarget) {
+          st.scoresThisGame[person.playerId] += 40;
+        }
+        st.pickupPulses.push({
+          id: nextPulseId++,
+          x: person.x,
+          y: person.y,
+          createdAt: now,
+        });
+        st.objectives.splice(objectiveIndex, 1, spawnObjective());
+      }
+
       // Bot Sniper
       if (sniper.isBot && !turnEndScheduled && !room.crowdTurnEnding && st.attemptsLeft > 0) {
         const active = st.people.filter((p) => !p.eliminated);
@@ -2142,7 +2199,10 @@ function startCrowdGame(room: RoomInternal): void {
       }
 
       const anyPlayerAlive = st.people.some((p) => !p.isNpc && !p.eliminated);
-      if (!turnEndScheduled && (st.timeLeftMs <= 0 || st.attemptsLeft <= 0 || !anyPlayerAlive)) {
+      const allPlayersCompletedObjectives = st.people
+        .filter((p) => !p.isNpc && !p.eliminated && p.playerId)
+        .every((p) => st.objectivesByPlayer[p.playerId ?? ''] >= objectivesTarget);
+      if (!turnEndScheduled && (st.attemptsLeft <= 0 || !anyPlayerAlive || allPlayersCompletedObjectives)) {
         turnEndScheduled = true;
         room.crowdTurnEnding = true;
 
@@ -2266,7 +2326,7 @@ function getSumoTileAt(tiles: SumoTile[], x: number, y: number): SumoTile | null
 }
 
 function startSumoGame(room: RoomInternal): void {
-  const duration = 24000;
+  const duration = 36000;
   const startAt = Date.now();
   const endAt = startAt + duration;
   room.phaseEndsAt = endAt;

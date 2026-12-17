@@ -233,6 +233,49 @@ export function CrowdGame({ state, players, youId, send }: CrowdGameProps) {
         ctx.strokeRect(b.x - 24, b.y - 8, 48, 16);
       }
 
+      const objectiveColors = {
+        CASE: '#fbbf24',
+        KEY: '#38bdf8',
+        PARCEL: '#34d399',
+        GEM: '#c084fc',
+      };
+      const objectiveMarks = { CASE: 'C', KEY: 'K', PARCEL: 'P', GEM: 'G' };
+      for (const objective of st.objectives) {
+        if (!objective.active) continue;
+        const color = objectiveColors[objective.kind];
+        ctx.save();
+        ctx.translate(objective.x, objective.y);
+        ctx.beginPath();
+        ctx.arc(0, 0, 15 + Math.sin(t * 4 + objective.id) * 2, 0, Math.PI * 2);
+        ctx.fillStyle = `${color}33`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.font = '700 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(objectiveMarks[objective.kind], 0, 0);
+        ctx.restore();
+      }
+
+      for (const pulse of st.pickupPulses) {
+        const elapsed = Math.max(0, Date.now() - pulse.createdAt);
+        const progress = (elapsed % 900) / 900;
+        ctx.beginPath();
+        ctx.arc(pulse.x, pulse.y, 12 + progress * 36, 0, Math.PI * 2);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.globalAlpha = 1 - progress;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
       // 2. Depth-sort pedestrians by Y coordinate
       const sortedPeople = [...st.people].sort((a, b) => a.y - b.y);
       for (const p of sortedPeople) {
@@ -391,7 +434,7 @@ export function CrowdGame({ state, players, youId, send }: CrowdGameProps) {
 
   const sniper = players.find((p) => p.id === state.sniperId);
   const myPerson = state.people.find((p) => p.playerId === youId);
-  const secondsLeft = Math.ceil(state.timeLeftMs / 1000);
+  const myObjectiveCount = state.objectivesByPlayer[youId] ?? 0;
 
   return (
     <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4 pb-36 md:pb-24">
@@ -406,31 +449,44 @@ export function CrowdGame({ state, players, youId, send }: CrowdGameProps) {
             </p>
             <h2 className="font-display text-base sm:text-xl font-extrabold text-slate-50">
               {isSniper
-                ? 'اكتشف اللاعبين وسط 25 NPC واضغط لقنصهم (+55 نقطة)'
+                ? 'اكتشف اللاعبين وسط 40 NPC بـ 10 طلقات'
                 : myPerson?.eliminated
                 ? 'تم قنصك — راقب بقية الجولة…'
-                : `${sniper?.name ?? 'القناص'} يبحث عنك — تصرّف كأحد المارة!`}
+                : `${sniper?.name ?? 'القناص'} يبحث عنك — اجمع الأهداف وتصرّف كأحد المارة!`}
             </h2>
           </div>
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-4 shrink-0">
-          <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
-            <p className="text-[10px] sm:text-[11px] text-slate-400 mb-0.5 sm:mb-1">الطلقات المتبقية</p>
-            <div dir="ltr" className="flex items-center gap-1.5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Crosshair
-                  key={i}
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${i < state.attemptsLeft ? 'text-rose-400' : 'text-slate-700'}`}
-                />
-              ))}
+          {isSniper ? (
+            <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
+              <p className="text-[10px] sm:text-[11px] text-slate-400 mb-0.5 sm:mb-1">الطلقات المتبقية</p>
+              <div dir="ltr" className="flex items-center gap-1.5">
+                {Array.from({ length: state.maxAttempts }).map((_, i) => (
+                  <Crosshair
+                    key={i}
+                    className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${i < state.attemptsLeft ? 'text-rose-400' : 'text-slate-700'}`}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
+              <p className="text-[10px] sm:text-[11px] text-slate-400 mb-0.5 sm:mb-1">الأهداف المجمعة</p>
+              <p className="font-mono-tabular text-lg sm:text-xl font-bold text-emerald-300">
+                {myObjectiveCount}/{state.objectivesTarget}
+              </p>
+            </div>
+          )}
 
-          <div className="text-center px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
-            <p className="text-[10px] sm:text-[11px] text-slate-400">الوقت</p>
-            <p className="font-mono-tabular text-lg sm:text-xl font-bold text-slate-100">{secondsLeft}s</p>
-          </div>
+          {isSniper && (
+            <div className="text-center px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950 border border-slate-800">
+              <p className="text-[10px] sm:text-[11px] text-slate-400">إشارات حديثة</p>
+              <p className="font-mono-tabular text-lg sm:text-xl font-bold text-cyan-300">
+                {state.pickupPulses.length}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -489,7 +545,7 @@ export function CrowdGame({ state, players, youId, send }: CrowdGameProps) {
               </div>
               <div>
                 <p className="font-display font-bold text-sm text-rose-200">تم كشف تنكرك!</p>
-                <p className="text-xs text-slate-400">سينتقل دور القناص للاعب التالي بعد {secondsLeft} ث.</p>
+                <p className="text-xs text-slate-400">انتظر انتهاء مهمة المتخفين أو نفاد طلقات القناص.</p>
               </div>
             </div>
           ) : (
@@ -497,10 +553,10 @@ export function CrowdGame({ state, players, youId, send }: CrowdGameProps) {
               <div>
                 <p className="font-display font-bold text-sm text-slate-100 flex items-center gap-1.5">
                   <Footprints className="w-4 h-4 text-emerald-400" />
-                  <span>التحكم بالمارة</span>
+                  <span>مهمتك: جمع {state.objectivesTarget} أهداف</span>
                 </p>
                 <p className="text-xs text-slate-400 mt-1">
-                  امشِ وتوقف أحياناً مثل الـ NPC بالعصا.
+                  اقترب من الرموز المضيئة؛ كل غرض تجمعه يرسل إشارة للقناص!
                 </p>
               </div>
               <TouchJoystick onMove={handleJoyMove} accent="emerald" label="تحريك الشخصية" />
